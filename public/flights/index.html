@@ -76,10 +76,8 @@ body.idle #gear{opacity:0;pointer-events:none}
 
   <h2>Flight data</h2>
   <select id="src" aria-label="Data source">
-    <option value="auto">Auto (try free live feeds in turn)</option>
-    <option value="adsb.lol">adsb.lol (live, every 5 s)</option>
-    <option value="adsb.fi">adsb.fi (live, every 5 s)</option>
-    <option value="adsb.one">ADSB One (live, every 5 s)</option>
+    <option value="auto">Auto (adsb.lol, then OpenSky)</option>
+    <option value="adsb.lol">adsb.lol (live, every 6 s)</option>
     <option value="opensky">OpenSky (slow: every ~4 min)</option>
     <option value="local">My own ADS-B receiver (dump1090/readsb)</option>
     <option value="demo">Demo (pretend planes)</option>
@@ -228,21 +226,19 @@ function fromOpensky(j) {
 }
 const f4 = n => n.toFixed(4);
 const SOURCES = {
-  'adsb.lol': {every: 5, url: () => `https://api.adsb.lol/v2/point/${f4(S.lat)}/${f4(S.lon)}/${nm()}`, parse: fromReadsb},
-  'adsb.fi': {every: 5, url: () => `https://opendata.adsb.fi/api/v2/lat/${f4(S.lat)}/lon/${f4(S.lon)}/dist/${nm()}`, parse: fromReadsb},
-  'adsb.one': {every: 5, url: () => `https://api.adsb.one/v2/point/${f4(S.lat)}/${f4(S.lon)}/${nm()}`, parse: fromReadsb},
+  'adsb.lol': {every: 6, url: () => `https://api.adsb.lol/v2/point/${f4(S.lat)}/${f4(S.lon)}/${nm()}`, parse: fromReadsb},
   'opensky': {every: 230, url: () => { const d = S.radius * 1.5, dl = d / KY, dn = d / KX();
       return `https://opensky-network.org/api/states/all?lamin=${f4(S.lat - dl)}&lomin=${f4(S.lon - dn)}&lamax=${f4(S.lat + dl)}&lomax=${f4(S.lon + dn)}`; }, parse: fromOpensky},
   'local': {every: 1.5, url: () => S.localUrl || 'http://localhost:8080/data/aircraft.json', parse: fromReadsb}
 };
-const AUTO = ['adsb.lol', 'adsb.fi', 'adsb.one', 'opensky'];
+const AUTO = ['adsb.lol', 'adsb.lol', 'adsb.lol', 'opensky']; // adsb.lol gets a few tries before falling back
 let gen = 0, autoIdx = 0, active = '', lastOk = 0, lastErr = '', fails = 0;
 const errs = {};
 
 /* When opened through ceiling-sky-server.py, all outside requests go through it so the browser can't block them */
 /* Online at leostar.uk/flights, the site's own /proxy (in _worker.js) does the same job for the public flight feeds */
 const LOCALHOST = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const PROXIED = /^https:\/\/(api\.adsb\.lol|opendata\.adsb\.fi|api\.adsb\.one|opensky-network\.org|api\.postcodes\.io)\//;
+const PROXIED = /^https:\/\/(api\.adsb\.lol|opensky-network\.org|api\.postcodes\.io)\//;
 const VIA = /^https?:$/.test(location.protocol) ? '/proxy?u=' : '';
 const px = url => VIA && (LOCALHOST || PROXIED.test(url)) ? VIA + encodeURIComponent(url) : url;
 async function fetchJson(url) {
@@ -535,7 +531,7 @@ function paint() {
   updateSrcMsg();
 }
 function updateSrcMsg() {
-  const m = {auto: 'Tries adsb.lol, then adsb.fi, then ADSB One, then OpenSky.', opensky: 'OpenSky only allows a few free updates per day, so planes are guessed between updates.',
+  const m = {auto: 'Uses adsb.lol, and OpenSky if adsb.lol keeps failing.', opensky: 'OpenSky only allows a few free updates per day, so planes are guessed between updates.',
     local: 'Point this at your receiver\'s aircraft.json.', demo: 'Pretend planes, for testing the set-up.'}[S.src] || '';
   const now = active && active !== 'demo' && lastOk && !lastErr ? `Connected to ${active === 'local' ? 'your receiver' : active}.` : lastErr ? `Last problem – ${lastErr}` : '';
   $('srcMsg').textContent = [m, now].filter(Boolean).join(' ');
@@ -606,6 +602,7 @@ $('gear').addEventListener('click', () => togglePanel());
 if (matchMedia('(pointer:coarse)').matches) $('hint').style.display = 'none';
 setTimeout(() => { $('hint').style.opacity = 0; }, 12000);
 
+if (!SOURCES[S.src] && S.src !== 'auto' && S.src !== 'demo') S.src = 'auto';
 const qs = new URLSearchParams(location.search);
 if (qs.get('demo') === '1') S.src = 'demo';
 paint();

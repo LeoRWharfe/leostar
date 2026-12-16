@@ -6,10 +6,9 @@ const ALLOWED = new Set([
   "api.adsb.lol",
   "opensky-network.org",
   "api.postcodes.io",
-  "opendata.adsb.fi",
-  "api.adsb.one",
 ]);
 const CACHE_SECONDS = 4; // everyone watching shares one answer per few seconds, so the feeds are asked less
+const STALE_SECONDS = 90; // if a feed is busy (429) or down, answer with its last good data instead of an error
 const UA = "CeilingSky/1.0 (leostar.uk ceiling flight display)";
 
 function json(status, obj) {
@@ -45,21 +44,35 @@ async function proxy(request, ctx) {
   }
 
   const cache = caches.default;
-  const key = new Request(target.toString(), { method: "GET" });
-  if (request.method === "GET") {
-    const hit = await cache.match(key);
+  const fresh = new Request(target.toString(), { method: "GET" });
+  const staleKey = new Request("https://stale.leostar.internal/?u=" + encodeURIComponent(target.toString()), { method: "GET" });
+  const isGet = request.method === "GET";
+  if (isGet) {
+    const hit = await cache.match(fresh);
     if (hit) return hit;
   }
+  const fallback = async (status, err) => {
+    const old = isGet && (await cache.match(staleKey));
+    if (old) return new Response(old.body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Stale": "1" } });
+    return err ? json(status, { error: err }) : null;
+  };
   try {
     const r = await fetch(target.toString(), init);
+    if (!r.ok && (r.status === 429 || r.status >= 500)) {
+      const f = await fallback(r.status, `HTTP ${r.status}`);
+      if (f) return f;
+    }
     const body = await r.arrayBuffer();
     const headers = { "Content-Type": r.headers.get("Content-Type") || "application/json" };
-    if (request.method === "GET" && r.ok) {
-      ctx.waitUntil(cache.put(key, new Response(body, { headers: { ...headers, "Cache-Control": `public, max-age=${CACHE_SECONDS}` } })));
+    if (isGet && r.ok) {
+      ctx.waitUntil(Promise.all([
+        cache.put(fresh, new Response(body, { headers: { ...headers, "Cache-Control": `public, max-age=${CACHE_SECONDS}` } })),
+        cache.put(staleKey, new Response(body, { headers: { ...headers, "Cache-Control": `public, max-age=${STALE_SECONDS}` } })),
+      ]));
     }
     return new Response(body, { status: r.status, headers: { ...headers, "Cache-Control": "no-store" } });
   } catch (e) {
-    return json(502, { error: String(e) });
+    return fallback(502, String(e));
   }
 }
 
