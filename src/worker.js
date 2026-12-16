@@ -4,10 +4,12 @@
 
 const ALLOWED = new Set([
   "api.adsb.lol",
-  "api.airplanes.live",
   "opensky-network.org",
   "api.postcodes.io",
+  "opendata.adsb.fi",
+  "api.adsb.one",
 ]);
+const CACHE_SECONDS = 4; // everyone watching shares one answer per few seconds, so the feeds are asked less
 const UA = "CeilingSky/1.0 (leostar.uk ceiling flight display)";
 
 function json(status, obj) {
@@ -17,7 +19,7 @@ function json(status, obj) {
   });
 }
 
-async function proxy(request) {
+async function proxy(request, ctx) {
   if (request.method !== "GET" && request.method !== "POST") return json(405, { error: "method not allowed" });
 
   // Only answer the site's own pages, so it can't be used as a proxy by other sites.
@@ -42,24 +44,29 @@ async function proxy(request) {
     init.body = body;
   }
 
+  const cache = caches.default;
+  const key = new Request(target.toString(), { method: "GET" });
+  if (request.method === "GET") {
+    const hit = await cache.match(key);
+    if (hit) return hit;
+  }
   try {
     const r = await fetch(target.toString(), init);
-    return new Response(r.body, {
-      status: r.status,
-      headers: {
-        "Content-Type": r.headers.get("Content-Type") || "application/json",
-        "Cache-Control": "no-store",
-      },
-    });
+    const body = await r.arrayBuffer();
+    const headers = { "Content-Type": r.headers.get("Content-Type") || "application/json" };
+    if (request.method === "GET" && r.ok) {
+      ctx.waitUntil(cache.put(key, new Response(body, { headers: { ...headers, "Cache-Control": `public, max-age=${CACHE_SECONDS}` } })));
+    }
+    return new Response(body, { status: r.status, headers: { ...headers, "Cache-Control": "no-store" } });
   } catch (e) {
     return json(502, { error: String(e) });
   }
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
-    if (path === "/proxy") return proxy(request);
+    if (path === "/proxy") return proxy(request, ctx);
     return env.ASSETS.fetch(request);
   },
 };
