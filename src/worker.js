@@ -1,4 +1,4 @@
-// leostar.uk — Cloudflare Pages worker.
+// leostar.uk — Cloudflare Worker.
 // Serves the site's files, and at /proxy fetches flight data for Ceiling Sky (/flights)
 // so the browser doesn't block it. Same job ceiling-sky-server.py did on the laptop.
 
