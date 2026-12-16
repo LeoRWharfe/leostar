@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leo · leostar.uk</title>
+<meta name="description" content="Leo – student developer making games, apps and odd little tools.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✦</text></svg>">
+<style>
+:root{--bg:#05070d;--ink:#e8edff;--dim:#8f9bbf;--line:#1d2540;--card:#0b1020;--acc:#ffb347}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+a{color:inherit}
+canvas#bg{position:fixed;inset:0;z-index:0;pointer-events:none}
+main{position:relative;z-index:1;max-width:880px;margin:0 auto;padding:96px 24px 64px}
+.k{color:var(--acc);font-size:14px;letter-spacing:.04em;margin:0}
+h1{font-size:clamp(40px,7vw,64px);line-height:1.05;margin:8px 0 16px;letter-spacing:-.02em}
+.lead{font-size:19px;color:var(--dim);max-width:560px;margin:0}
+h2{font-size:14px;color:var(--acc);letter-spacing:.04em;font-weight:600;margin:72px 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:rgba(11,16,32,.85);border:1px solid var(--line);border-radius:14px;padding:18px 20px;text-decoration:none;display:block;transition:border-color .2s,transform .2s}
+a.card:hover,a.card:focus-visible{border-color:var(--acc);transform:translateY(-2px);outline:none}
+.card h3{margin:0 0 4px;font-size:18px}
+.card p{margin:0;color:var(--dim);font-size:14.5px}
+.tag{display:inline-block;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:1px 9px;margin-top:10px}
+.feature{border-color:rgba(255,179,71,.45);grid-column:1/-1;display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.feature .go{color:var(--acc);font-weight:600;white-space:nowrap}
+footer{margin-top:80px;color:var(--dim);font-size:14px}
+@media (prefers-reduced-motion:reduce){canvas#bg{display:none}.card{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<main>
+  <p class="k">LEOSTAR.UK</p>
+  <h1>Hi, I'm Leo.</h1>
+  <p class="lead">Student developer. I make Roblox games, phone apps and odd little tools, like a projector that shows the real planes flying over my house.</p>
+
+  <h2>TOOLS</h2>
+  <div class="grid">
+    <a class="card feature" href="/flights/">
+      <div>
+        <h3>Ceiling Sky ✈</h3>
+        <p>Live planes overhead, projected onto the ceiling with their callsigns, airlines and heights.</p>
+      </div>
+      <span class="go">Open →</span>
+    </a>
+  </div>
+
+  <h2>PROJECTS</h2>
+  <div class="grid">
+    <div class="card"><h3>Flee the Leo</h3><p>Multiplayer horror survival game.</p><span class="tag">Roblox · Luau</span></div>
+    <div class="card"><h3>Escape Camp Crystal Lake!</h3><p>Camp counselors versus a killer in the woods.</p><span class="tag">Roblox · Luau</span></div>
+    <div class="card"><h3>Bar Simulator</h3><p>Shift-based bar game with NPC customers.</p><span class="tag">Roblox · Luau</span></div>
+    <div class="card"><h3>Yourway</h3><p>Journey-planner app for iPhone, built as a team.</p><span class="tag">iOS · Swift</span></div>
+    <div class="card"><h3>QRfaves</h3><p>QR scanner that keeps your recent scans.</p><span class="tag">Android · Jetpack Compose</span></div>
+  </div>
+
+  <footer>© <span id="y"></span> Leo · leostar.uk</footer>
+</main>
+<script>
+document.getElementById('y').textContent = new Date().getFullYear();
+// quiet starfield with the odd plane drifting across
+(() => {
+  const c = document.getElementById('bg'), x = c.getContext('2d');
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  let W, H, stars = [], planes = [];
+  const size = () => { const d = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight; c.width = W * d; c.height = H * d; x.setTransform(d, 0, 0, d, 0, 0);
+    stars = Array.from({length: Math.round(W * H / 6000)}, () => [Math.random() * W, Math.random() * H, Math.random() * .8 + .2, Math.random() * 6.28]); };
+  addEventListener('resize', size); size();
+  const spawn = () => { const y = Math.random() * H * .8 + H * .1, l = Math.random() < .5; planes.push({x: l ? -20 : W + 20, y, vx: (l ? 1 : -1) * (14 + Math.random() * 10), vy: (Math.random() - .5) * 4, t: []}); };
+  let last = 0;
+  const f = ms => { const t = ms / 1000, dt = last ? Math.min(t - last, .1) : 0; last = t;
+    x.clearRect(0, 0, W, H);
+    for (const s of stars) { x.fillStyle = `rgba(200,215,255,${(.18 + .1 * Math.sin(t * .6 + s[3])) * s[2]})`; x.fillRect(s[0], s[1], 1.3, 1.3); }
+    if (planes.length < 2 && Math.random() < dt * .15) spawn();
+    for (let i = planes.length - 1; i >= 0; i--) { const p = planes[i]; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.t.push([p.x, p.y]); if (p.t.length > 120) p.t.shift();
+      for (let k = 1; k < p.t.length; k++) { x.strokeStyle = `rgba(255,179,71,${k / p.t.length * .25})`; x.beginPath(); x.moveTo(...p.t[k - 1]); x.lineTo(...p.t[k]); x.stroke(); }
+      x.fillStyle = 'rgba(255,179,71,.8)'; x.beginPath(); x.arc(p.x, p.y, 2, 0, 6.28); x.fill();
+      if (p.x < -60 || p.x > W + 60) planes.splice(i, 1); }
+    requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+})();
+</script>
+</body>
+</html>
