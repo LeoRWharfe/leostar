@@ -114,6 +114,9 @@ body.idle #gear{opacity:0;pointer-events:none}
 const $ = id => document.getElementById(id);
 const DEF = {lat:53.1934, lon:-2.8931, src:'auto', localUrl:'', radius:15, rot:0, mirror:true, bright:1, calib:false,
   labels:true, trails:true, cardOn:true, chime:false, airports:true, stars:true, ground:false, hud:true, setup:false};
+/* On the home Raspberry Pi, pi/setup.sh sets these so the page reads the Pi's own radio receiver */
+if (window.CEILING_SKY_LOCAL) { DEF.src = 'local'; DEF.localUrl = window.CEILING_SKY_LOCAL; }
+if (window.CEILING_SKY_HOME) { DEF.lat = window.CEILING_SKY_HOME[0]; DEF.lon = window.CEILING_SKY_HOME[1]; }
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ceilingsky.v1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('ceilingsky.v1', JSON.stringify(S)); } catch (e) {} };
@@ -239,7 +242,7 @@ const errs = {};
 /* Online at leostar.uk/flights, the site's own /proxy (in _worker.js) does the same job for the public flight feeds */
 const LOCALHOST = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const PROXIED = /^https:\/\/(api\.adsb\.lol|opensky-network\.org|api\.postcodes\.io)\//;
-const VIA = /^https?:$/.test(location.protocol) ? '/proxy?u=' : '';
+const VIA = /^https?:$/.test(location.protocol) && !window.CEILING_SKY_LOCAL ? '/proxy?u=' : ''; // the Pi has no /proxy
 const px = url => VIA && (LOCALHOST || PROXIED.test(url)) ? VIA + encodeURIComponent(url) : url;
 async function fetchJson(url) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
