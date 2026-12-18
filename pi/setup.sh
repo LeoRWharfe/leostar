@@ -16,7 +16,11 @@ DOCROOT=/var/www/html
 step() { echo; echo "==> $*"; }
 die()  { echo; echo "!! $*"; exit 1; }
 
+[ "$(uname -s)" = "Linux" ] && grep -qi "raspberry pi" /proc/device-tree/model 2>/dev/null \
+  || die "This isn't the Raspberry Pi. Log in to the Pi first (ssh or Raspberry Pi Connect), then run this there."
 [ "$(id -u)" -eq 0 ] || die "Run it with sudo:  sudo bash setup.sh \"YOUR POSTCODE\""
+case "$POSTCODE" in *"YOUR"*|*"POSTCODE"*) die "Replace YOUR POSTCODE with your real postcode, e.g.  sudo bash setup.sh \"CH1 4BJ\"";; esac
+command -v lsusb >/dev/null || { apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq usbutils >/dev/null; }
 
 step "1/6 Looking for the radio stick"
 if lsusb | grep -qiE '0bda:(2832|2838)'; then
