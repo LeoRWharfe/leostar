@@ -321,34 +321,33 @@ async function poll(g) {
 function restart() { gen++; fails = 0; poll(gen); }
 
 /* ---------- where airliners are flying from and to ----------
-   Looked up in batches from adsb.lol for every airline flight on screen (callsigns like EZY45KP),
-   remembered per callsign. Light aircraft and private flights don't have published routes. */
-const routes = new Map();   // callsign -> 'Manchester → Palma', or null when unknown / still looking
+   Looked up from adsbdb.com, one callsign at a time (a few every couple of seconds) for every airline flight
+   on screen (callsigns like EZY45KP), and remembered. adsbdb allows browsers to ask it directly, so this works
+   from the Pi with or without leostar.uk. Light aircraft and private flights don't have published routes. */
+const routes = new Map();   // callsign -> 'Manchester → Palma', '' when unknown, null while looking
 const AIRLINER = /^[A-Z]{3}\d/;
-let routeBusy = false, routeLast = 0;
-async function lookupRoutes() {
-  const now = Date.now();
-  if (routeBusy || now - routeLast < 8000 || S.src === 'demo') return;
-  const want = [...planes.values()].filter(p => p.cs && AIRLINER.test(p.cs) && !routes.has(p.cs) && !p.ground).slice(0, 25);
-  if (!want.length) return;
-  routeBusy = true; routeLast = now;
-  for (const p of want) routes.set(p.cs, null);
+let routeBusy = 0, routePauseUntil = 0;
+async function routeOf(cs) {
+  routes.set(cs, null); routeBusy++;
   try {
-    const t = performance.now() / 1000, body = want.map(p => { const [lat, lng] = kmToGeo(...pos(p, t)); return {callsign: p.cs, lat, lng}; });
-    const c = new AbortController(); setTimeout(() => c.abort(), 10000);
-    const r = await fetch(px('https://api.adsb.lol/api/0/routeset'), {method: 'POST', signal: c.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({planes: body})});
-    const j = await r.json();
-    const nm2 = q => (q.location || q.name || q.iata || '').replace(/ (International )?Airport$/, '');
-    for (const x of Array.isArray(j) ? j : []) {
-      if (x && x.callsign && x.plausible !== false && x._airports && x._airports.length >= 2) {
-        const a = x._airports; routes.set(x.callsign.trim(), nm2(a[0]) + ' → ' + nm2(a[a.length - 1]));
-      }
-    }
-  } catch (e) { for (const p of want) routes.delete(p.cs); }   // try those again later
-  routeBusy = false;
+    const c = new AbortController(); setTimeout(() => c.abort(), 8000);
+    const r = await fetch('https://api.adsbdb.com/v0/callsign/' + encodeURIComponent(cs), {signal: c.signal});
+    if (r.status === 404) { routes.set(cs, ''); return; }                        // no published route
+    if (!r.ok) { routes.delete(cs); if (r.status === 429) routePauseUntil = Date.now() + 60000; return; }   // try again later
+    const f = ((await r.json()).response || {}).flightroute, town = a => a && (a.municipality || a.name || a.iata_code) || '';
+    routes.set(cs, f && town(f.origin) && town(f.destination) ? town(f.origin) + ' → ' + town(f.destination) : '');
+  } catch (e) { routes.delete(cs); }
+  finally { routeBusy--; }
 }
-setInterval(lookupRoutes, 2000);
-function lookupRoute() {}   // (kept for older calls: routes are now looked up for every airliner)
+function lookupRoutes() {
+  if (S.src === 'demo' || Date.now() < routePauseUntil) return;
+  const t = performance.now() / 1000;
+  const want = [...planes.values()].filter(p => p.cs && AIRLINER.test(p.cs) && !routes.has(p.cs) && !p.ground)
+    .sort((a, b) => (b.over - a.over) || Math.hypot(...pos(a, t)) - Math.hypot(...pos(b, t)));   // overhead and nearest first
+  for (const p of want.slice(0, Math.max(0, 3 - routeBusy))) routeOf(p.cs);
+}
+setInterval(lookupRoutes, 1500);
+function lookupRoute(p) { if (S.src !== 'demo' && p.cs && AIRLINER.test(p.cs) && !routes.has(p.cs)) routeOf(p.cs); }   // straight away for the plane overhead
 
 /* ---------- demo traffic ---------- */
 const demo = [];
