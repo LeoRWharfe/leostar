@@ -11,19 +11,32 @@ const CACHE_SECONDS = 4; // everyone watching shares one answer per few seconds,
 const STALE_SECONDS = 90; // if a feed is busy (429) or down, answer with its last good data instead of an error
 const UA = "CeilingSky/1.0 (leostar.uk ceiling flight display)";
 
+// The Ceiling Sky page served by a Raspberry Pi on someone's home network (http://192.168.x.x,
+// http://flightpi.local, ...) also uses /proxy as its online backup, so those origins are allowed too.
+function localOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== "http:") return false;
+    const h = u.hostname;
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(h) || h.endsWith(".local") || h === "localhost" || !h.includes(".");
+  } catch { return false; }
+}
+let CORS = {};   // set per request: echo a permitted local origin back
 function json(status, obj) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
   });
 }
 
 async function proxy(request, ctx) {
-  if (request.method !== "GET" && request.method !== "POST") return json(405, { error: "method not allowed" });
-
-  // Only answer the site's own pages, so it can't be used as a proxy by other sites.
+  // Only answer the site's own pages and Ceiling Sky receivers on home networks, so other websites can't use it.
   const origin = request.headers.get("Origin");
-  if (origin && new URL(origin).host !== new URL(request.url).host) return json(403, { error: "wrong origin" });
+  CORS = origin && localOrigin(origin) ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin" } : {};
+  if (origin && new URL(origin).host !== new URL(request.url).host && !localOrigin(origin)) return json(403, { error: "wrong origin" });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+    ...CORS, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" } });
+  if (request.method !== "GET" && request.method !== "POST") return json(405, { error: "method not allowed" });
 
   let target;
   try {
@@ -49,11 +62,11 @@ async function proxy(request, ctx) {
   const isGet = request.method === "GET";
   if (isGet) {
     const hit = await cache.match(fresh);
-    if (hit) return hit;
+    if (hit) return withCors(hit);
   }
   const fallback = async (status, err) => {
     const old = isGet && (await cache.match(staleKey));
-    if (old) return new Response(old.body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Stale": "1" } });
+    if (old) return new Response(old.body, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Stale": "1", ...CORS } });
     return err ? json(status, { error: err }) : null;
   };
   try {
@@ -70,10 +83,17 @@ async function proxy(request, ctx) {
         cache.put(staleKey, new Response(body, { headers: { ...headers, "Cache-Control": `public, max-age=${STALE_SECONDS}` } })),
       ]));
     }
-    return new Response(body, { status: r.status, headers: { ...headers, "Cache-Control": "no-store" } });
+    return new Response(body, { status: r.status, headers: { ...headers, "Cache-Control": "no-store", ...CORS } });
   } catch (e) {
     return fallback(502, String(e));
   }
+}
+
+function withCors(r) {
+  if (!CORS["Access-Control-Allow-Origin"]) return r;
+  const n = new Response(r.body, r);
+  for (const [k, v] of Object.entries(CORS)) n.headers.set(k, v);
+  return n;
 }
 
 export default {
