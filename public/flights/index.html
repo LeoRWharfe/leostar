@@ -838,6 +838,9 @@ function updateHud(list) {
 
 function frame(ms) {
   const now = ms / 1000;
+  // moving the window between a normal screen and a Retina one changes the pixel density without a resize event:
+  // catch it here so the drawing is redone at full sharpness instead of being stretched
+  if (Math.min(window.devicePixelRatio || 1, 2) !== DPR || (document.body.clientWidth || innerWidth) !== W || (document.body.clientHeight || innerHeight) !== H) resize();
   drawBackdrop(now);
   const list = drawPlanes(now);
   if (card && now > cardUntil) { $('card').classList.remove('show'); card = null; }
