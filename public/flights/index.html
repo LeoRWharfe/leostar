@@ -105,6 +105,7 @@ body.idle #gear{opacity:0;pointer-events:none}
   <label>Names &amp; details<input id="labels" type="checkbox"></label>
   <label>Trails<input id="trails" type="checkbox"></label>
   <label>Big label on the plane overhead<input id="cardOn" type="checkbox"></label>
+  <label>From → to on every airliner<input id="routes" type="checkbox"></label>
   <label>Label size<input id="labelSize" type="range" min="0.6" max="2" step="0.05"><span class="val" id="labelSizeV"></span></label>
   <label>Chime when one passes overhead<input id="chime" type="checkbox"></label>
   <label>Text faces (to read from the bed)<select id="textRot" style="width:auto"><option value="0">Normal</option><option value="90">Turned right</option><option value="180">Upside down</option><option value="270">Turned left</option></select></label>
@@ -126,7 +127,7 @@ body.idle #gear{opacity:0;pointer-events:none}
 /* ---------- settings ---------- */
 const $ = id => document.getElementById(id);
 const DEF = {lat:53.1934, lon:-2.8931, src:'auto', localUrl:'', radius:15, rot:0, mirror:true, bright:1, calib:false,
-  labels:true, trails:true, cardOn:true, chime:false, airports:true, stars:true, ground:false, hud:true, setup:false, map:true, sweep:true, textRot:0, names:1, view:'map', skyStars:1, skyLines:1, labelSize:1};
+  labels:true, trails:true, cardOn:true, chime:false, airports:true, stars:true, ground:false, hud:true, setup:false, map:true, sweep:true, textRot:0, names:1, view:'map', skyStars:1, skyLines:1, labelSize:1, routes:true};
 /* On the home Raspberry Pi, pi/setup.sh sets these so the page reads the Pi's own radio receiver */
 if (window.CEILING_SKY_LOCAL) { DEF.src = 'auto'; DEF.localUrl = window.CEILING_SKY_LOCAL; }   // the Pi: its own antenna first, online as backup
 if (window.CEILING_SKY_HOME) { DEF.lat = window.CEILING_SKY_HOME[0]; DEF.lon = window.CEILING_SKY_HOME[1]; }
@@ -319,28 +320,40 @@ async function poll(g) {
 }
 function restart() { gen++; fails = 0; poll(gen); }
 
-/* ---------- best-effort route lookup (origin → destination) ---------- */
-const routes = new Map();
-async function lookupRoute(p) {
-  if (!p.cs || routes.has(p.cs) || S.src === 'demo') return;
-  routes.set(p.cs, null);
+/* ---------- where airliners are flying from and to ----------
+   Looked up in batches from adsb.lol for every airline flight on screen (callsigns like EZY45KP),
+   remembered per callsign. Light aircraft and private flights don't have published routes. */
+const routes = new Map();   // callsign -> 'Manchester → Palma', or null when unknown / still looking
+const AIRLINER = /^[A-Z]{3}\d/;
+let routeBusy = false, routeLast = 0;
+async function lookupRoutes() {
+  const now = Date.now();
+  if (routeBusy || now - routeLast < 8000 || S.src === 'demo') return;
+  const want = [...planes.values()].filter(p => p.cs && AIRLINER.test(p.cs) && !routes.has(p.cs) && !p.ground).slice(0, 25);
+  if (!want.length) return;
+  routeBusy = true; routeLast = now;
+  for (const p of want) routes.set(p.cs, null);
   try {
-    const [lat, lon] = kmToGeo(...pos(p, performance.now() / 1000));
-    const c = new AbortController(); setTimeout(() => c.abort(), 8000);
-    const r = await fetch(px('https://api.adsb.lol/api/0/routeset'), {method: 'POST', signal: c.signal, headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({planes: [{callsign: p.cs, lat, lng: lon}]})});
-    const j = await r.json(), x = Array.isArray(j) ? j[0] : null;
-    if (x && x.plausible !== false && x._airports && x._airports.length >= 2) {
-      const a = x._airports, nm2 = q => (q.location || q.name || q.iata || '').replace(/ (International )?Airport$/, '');
-      routes.set(p.cs, nm2(a[0]) + ' → ' + nm2(a[a.length - 1]));
-      if (card === p) showCard(p);
+    const t = performance.now() / 1000, body = want.map(p => { const [lat, lng] = kmToGeo(...pos(p, t)); return {callsign: p.cs, lat, lng}; });
+    const c = new AbortController(); setTimeout(() => c.abort(), 10000);
+    const r = await fetch(px('https://api.adsb.lol/api/0/routeset'), {method: 'POST', signal: c.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({planes: body})});
+    const j = await r.json();
+    const nm2 = q => (q.location || q.name || q.iata || '').replace(/ (International )?Airport$/, '');
+    for (const x of Array.isArray(j) ? j : []) {
+      if (x && x.callsign && x.plausible !== false && x._airports && x._airports.length >= 2) {
+        const a = x._airports; routes.set(x.callsign.trim(), nm2(a[0]) + ' → ' + nm2(a[a.length - 1]));
+      }
     }
-  } catch (e) {}
+  } catch (e) { for (const p of want) routes.delete(p.cs); }   // try those again later
+  routeBusy = false;
 }
+setInterval(lookupRoutes, 2000);
+function lookupRoute() {}   // (kept for older calls: routes are now looked up for every airliner)
 
 /* ---------- demo traffic ---------- */
 const demo = [];
 const DEMO_CS = ['EZY45KP','RYR8TY','BAW1442','TOM46F','EXS63Y','LOG7Q','KLM1078','DLH947','UAE18','AAL55','EIN3MC','VIR127','QTR23','WZZ5MA','BEE4','GBA2X','EZY12LM','RYR4QD','SHT8P','EAI72K'];
+const DEMO_R = ['Manchester → Alicante','Manchester → Dublin','Manchester → London','Manchester → Palma','Manchester → Tenerife','Manchester → Glasgow','Amsterdam → Manchester','Frankfurt → Manchester','Dubai → Manchester','Manchester → New York','Dublin → Manchester','Manchester → Orlando','Doha → Manchester','Katowice → Liverpool','Belfast → Manchester','','Liverpool → Geneva','Liverpool → Faro','London → Edinburgh','Manchester → Southampton'];
 const DEMO_T = ['A320','B738','A21N','A20N','B38M','AT76','E190','A319','A388','B77W','A320','B789','B789','A21N','DH8D','A337','A319','B38M','A320','AT76'];
 const DEMO_KM = 50, DEMO_COUNT = 16;   // pretend traffic fills a fixed 50 km area, like real planes
 function spawnDemo(initial) {
@@ -354,6 +367,7 @@ function spawnDemo(initial) {
   const high = Math.random() < .65;
   const alt = high ? 24000 + Math.random() * 16000 : 2500 + Math.random() * 9000;
   const gsKt = high ? 420 + Math.random() * 70 : 210 + Math.random() * 90;
+  if (DEMO_R[i]) routes.set(DEMO_CS[i], DEMO_R[i]);
   demo.push({hex: 'd' + Math.random().toString(16).slice(2, 8), cs: DEMO_CS[i], type: DEMO_T[i], x, y, trk, alt, gsKt, vr: high ? 0 : -700});
 }
 let demoLast = 0, demoOverAt = 0;
@@ -761,13 +775,15 @@ function drawLabels(list) {
   const cand = list.filter(o => o.sx != null && (S.labels || (o.p.over && S.cardOn)) && (S.view === 'sky' || o.d < S.radius * 1.25))
     .sort((a, b) => (b.p.over - a.p.over) || ((b.p.lab && b.p.lab.alpha > .5 ? 1 : 0) - (a.p.lab && a.p.lab.alpha > .5 ? 1 : 0)) || (a.d - b.d));
   const keep = new Set(cand.slice(0, MAX_LABELS).map(o => o.p));
+  // only one big label at a time: the overhead plane nearest straight up
+  const heroO = S.cardOn ? cand.filter(o => o.p.over).sort((a, b) => a.d - b.d)[0] : null;
   for (const o of list) if (!keep.has(o.p)) o.p.lab = null;
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   for (const o of cand.slice(0, MAX_LABELS)) {
     const p = o.p, s = o.s;
     const la = Math.min(1, o.a + .2) * (S.view !== 'sky' && o.d > S.radius ? Math.max(0, 1 - (o.d - S.radius) / (S.radius * .25)) : 1);
     const LS = +S.labelSize || 1, f1 = Math.round((12.5 + s * .35) * LS), f2 = Math.round((10.5 + s * .25) * LS), px = Math.round(7 * LS), py = Math.round(5 * LS);
-    const hero = p.over && S.cardOn;
+    const hero = o === heroO;
     let lines;
     if (hero) {
       const extra = [fmtAltLong(p.alt)];
@@ -775,7 +791,7 @@ function drawLabels(list) {
       if (p.trk != null) extra.push('heading ' + compass(p.trk));
       if (p.vr > 400) extra.push('climbing'); else if (p.vr < -400) extra.push('descending');
       lines = [['Overhead now', 0], [p.cs || p.reg || p.hex.toUpperCase(), 1], [details(p), 3], [extra.join(' · '), 2], [routes.get(p.cs) || '', 4]].filter(l => l[0]);
-    } else lines = [[p.cs || p.reg || p.hex.toUpperCase(), 1], [[fmtAlt(p.alt), p.gsKt ? Math.round(p.gsKt) + ' kt' : '', p.type].filter(Boolean).join(' · '), 2], [airlineOf(p.cs), 3]].filter(l => l[0]);
+    } else lines = [[p.cs || p.reg || p.hex.toUpperCase(), 1], [[fmtAlt(p.alt), p.gsKt ? Math.round(p.gsKt) + ' kt' : '', p.type].filter(Boolean).join(' · '), 2], [airlineOf(p.cs), 3], [S.routes ? routes.get(p.cs) || '' : '', 4]].filter(l => l[0]);
     const F1 = hero ? Math.round(f1 * 1.6) : f1, F2 = hero ? Math.round(f2 * 1.25) : f2, PX = hero ? Math.round(12 * LS) : px, PY = hero ? Math.round(9 * LS) : py;
     const fontOf = k => k === 1 ? `700 ${F1}px -apple-system,sans-serif` : k === 0 ? `600 ${F2}px -apple-system,sans-serif` : `${F2}px -apple-system,sans-serif`;
     const lh = k => (k === 1 ? F1 : F2) + 4;
@@ -819,7 +835,7 @@ function drawLabels(list) {
     let yy = y + PY;
     for (const [t, k] of lines) {
       ctx.font = fontOf(k);
-      ctx.fillStyle = k === 1 ? `rgba(245,248,255,${.97 * la2})` : k === 0 ? `rgba(255,179,71,${.95 * la2})` : k === 2 ? rgba(o.st.c, .95 * la2) : `rgba(190,200,228,${.85 * la2})`;
+      ctx.fillStyle = k === 1 ? `rgba(245,248,255,${.97 * la2})` : k === 0 ? `rgba(255,179,71,${.95 * la2})` : k === 2 ? rgba(o.st.c, .95 * la2) : k === 4 ? `rgba(255,214,160,${.9 * la2})` : `rgba(190,200,228,${.85 * la2})`;
       ctx.fillText(t, x + PX, yy); yy += lh(k);
     }
   }
@@ -851,7 +867,7 @@ function frame(ms) {
 }
 
 /* ---------- settings panel ---------- */
-const ui = ['lat','lon','src','localUrl','radius','rot','mirror','bright','calib','labels','trails','cardOn','chime','airports','view','ground','map','sweep','textRot','names','skyStars','skyLines','labelSize'];
+const ui = ['lat','lon','src','localUrl','radius','rot','mirror','bright','calib','labels','trails','cardOn','chime','airports','view','ground','map','sweep','textRot','names','skyStars','skyLines','labelSize','routes'];
 function applyRot() {
   const r = +S.textRot || 0, cl = document.documentElement.classList;
   cl.remove('r90', 'r180', 'r270'); if (r) cl.add('r' + r);
