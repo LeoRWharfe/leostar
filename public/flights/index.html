@@ -131,6 +131,9 @@ const DEF = {lat:53.1934, lon:-2.8931, src:'auto', localUrl:'', radius:15, rot:0
 /* On the home Raspberry Pi, pi/setup.sh sets these so the page reads the Pi's own radio receiver */
 if (window.CEILING_SKY_LOCAL) { DEF.src = 'auto'; DEF.localUrl = window.CEILING_SKY_LOCAL; }   // the Pi: its own antenna first, online as backup
 if (window.CEILING_SKY_HOME) { DEF.lat = window.CEILING_SKY_HOME[0]; DEF.lon = window.CEILING_SKY_HOME[1]; }
+// opened by the Ceiling Sky app on the projector: no welcome screen, chime on (the app allows sound without a tap)
+const IN_APP = /[?&]app=1/.test(location.search);
+if (IN_APP) Object.assign(DEF, {setup: true, chime: true});
 if (window.CEILING_SKY_PREVIEW) Object.assign(DEF, {src: 'demo', radius: 30, mirror: false, setup: true, chime: true});
 const S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('ceilingsky.v1') || '{}')); } catch (e) {}
@@ -685,6 +688,7 @@ const wakeAudio = () => {
   chimeWaiting = false;
 };
 addEventListener('pointerdown', wakeAudio); addEventListener('keydown', wakeAudio);
+if (IN_APP) setTimeout(wakeAudio, 0);
 function details(p) {
   const bits = [];
   const al = airlineOf(p.cs); if (al) bits.push(al);
@@ -964,6 +968,7 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('demo') === '1') S.src = 'demo';
 paint();
 togglePanel(!S.setup || qs.get('panel') === '1');
+if (IN_APP) $('hint').innerHTML = 'Press <b>Back</b> on the remote for the menu';
 if (qs.get('panel') === '0') togglePanel(false);
 restart();
 requestAnimationFrame(frame);

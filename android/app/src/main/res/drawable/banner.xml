@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the wide tile used on TV-style home screens -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><solid android:color="#0B1430" /></shape></item>
+    <item android:drawable="@drawable/icon" android:gravity="center" android:width="72dp" android:height="72dp" />
+</layer-list>
