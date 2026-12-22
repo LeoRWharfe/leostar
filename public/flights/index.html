@@ -64,6 +64,8 @@ body.idle #gear{opacity:0;pointer-events:none}
 #panel button{background:#1b2440;border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer;min-height:40px}
 #panel button.pri{background:var(--acc);color:#1a1000;border-color:var(--acc);font-weight:600}
 #panel button:focus-visible,#panel input:focus-visible,#panel select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#panel :focus{outline:3px solid var(--acc)!important;outline-offset:3px}
+#panel label:focus-within{background:rgba(255,179,71,.12);border-radius:8px}
 #panel .val{min-width:58px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
 #panel .msg{font-size:13px;color:var(--dim);min-height:18px;margin-top:6px}
 #panel .keys{font-size:12.5px;color:var(--dim);margin-top:14px;line-height:1.7}
@@ -931,7 +933,29 @@ $('geo').addEventListener('click', () => {
   navigator.geolocation.getCurrentPosition(p => setLoc(p.coords.latitude, p.coords.longitude, 'Set from this device.'),
     () => { $('locMsg').textContent = 'Location was blocked – use your postcode instead.'; }, {timeout: 10000});
 });
-const togglePanel = show => { $('panel').classList.toggle('hidden', show === undefined ? !$('panel').classList.contains('hidden') : !show); };
+const togglePanel = show => {
+  $('panel').classList.toggle('hidden', show === undefined ? !$('panel').classList.contains('hidden') : !show);
+  if (!$('panel').classList.contains('hidden') && IN_APP) setTimeout(() => panelItems()[0]?.focus(), 50);   // ready for the remote
+};
+/* ---------- TV remote: arrows move through the settings, left/right change them, OK presses ---------- */
+const panelItems = () => [...$('panel').querySelectorAll('input:not([type=text]):not([type=number]), select, button')]
+  .filter(el => el.offsetParent !== null && !el.disabled && !(IN_APP && (el.id === 'pcGo' || el.id === 'geo')));   // location is set on the Pi
+addEventListener('keydown', e => {
+  if ($('panel').classList.contains('hidden')) return;
+  const items = panelItems(), el = document.activeElement, i = items.indexOf(el), k = e.key;
+  const fire = t => { t.dispatchEvent(new Event('input', {bubbles: true})); t.dispatchEvent(new Event('change', {bubbles: true})); };
+  if (k === 'ArrowDown' || k === 'ArrowUp') {
+    const n = items[i < 0 ? 0 : (i + (k === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    n.focus(); n.scrollIntoView({block: 'nearest'});
+  } else if ((k === 'ArrowLeft' || k === 'ArrowRight') && el && el.type === 'range') {
+    k === 'ArrowRight' ? el.stepUp() : el.stepDown(); fire(el);
+  } else if ((k === 'ArrowLeft' || k === 'ArrowRight' || k === 'Enter') && el && el.tagName === 'SELECT') {
+    const d = k === 'ArrowLeft' ? -1 : 1; el.selectedIndex = (el.selectedIndex + d + el.options.length) % el.options.length; fire(el);
+  } else if (k === 'Enter' && el && (el.type === 'checkbox' || el.tagName === 'BUTTON')) {
+    el.click();
+  } else return;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
 $('close').addEventListener('click', () => togglePanel(false));
 const fullscreen = () => { const d = document; if (!d.fullscreenElement) d.documentElement.requestFullscreen?.().catch(() => {}); else d.exitFullscreen?.(); };
 $('fs').addEventListener('click', () => { togglePanel(false); fullscreen(); });
